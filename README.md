@@ -73,6 +73,7 @@ curl -X POST http://localhost:8080/api/notifications/send \
 
 - [OpenAPI спецификация](docs/openapi.yaml)
 - [Postman коллекция](docs/postman-collection.json)
+- **Redoc UI** — после запуска проекта доступен по адресу [http://localhost:8081](http://localhost:8081) (интерактивная визуализация OpenAPI спецификации)
 
 ## Приоритезация трафика
 
