@@ -134,7 +134,7 @@ class NotificationService
             'status' => $notification->status->value,
             'created_at' => $notification->created_at->toIso8601String(),
             'updated_at' => $notification->updated_at->toIso8601String(),
-            'logs' => $logs->map(fn (\App\Models\NotificationLog $log) => [
+            'logs' => $logs->map(fn ($log) => [
                 'from_status' => $log->from_status,
                 'to_status' => $log->to_status,
                 'error_message' => $log->error_message,
