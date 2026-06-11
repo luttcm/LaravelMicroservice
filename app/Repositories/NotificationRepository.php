@@ -52,6 +52,9 @@ class NotificationRepository
 
     public function findWithLogs(string $id): ?Notification
     {
-        return Notification::with('logs')->find($id);
+        /** @var Notification|null $notification */
+        $notification = Notification::with('logs')->find($id);
+
+        return $notification;
     }
 }
