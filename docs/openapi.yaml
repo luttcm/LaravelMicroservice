@@ -1,0 +1,299 @@
+openapi: 3.0.3
+info:
+  title: Notification Service API
+  description: |
+    Микросервис уведомлений с поддержкой:
+    - Отправка SMS и Email уведомлений
+    - Приоритезация трафика
+    - Дедубликация через idempotency_key
+    - Асинхронная обработка через RabbitMQ
+    - Аудит всех статусов уведомлений
+  version: 1.0.0
+  contact:
+    name: Notification Service
+
+servers:
+  - url: http://localhost:8080/api
+    description: Local development
+  - url: https://api.example.com/api
+    description: Production
+
+paths:
+  /health:
+    get:
+      operationId: healthCheck
+      summary: Проверка состояния сервиса
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Сервис работает
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /notifications/send:
+    post:
+      operationId: sendNotification
+      summary: Отправить уведомление(я)
+      description: |
+        Отправляет одно или несколько уведомлений.
+        - Для одного получателя - одно уведомление
+        - Для нескольких
+        - idempotency_key гарантирует идемпотентность
+      tags:
+        - Notifications
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendNotificationRequest'
+      responses:
+        '202':
+          description: Уведомление(я) приняты в обработку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendNotificationResponse'
+        '422':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /notifications/subscriber/{recipient}:
+    get:
+      operationId: getSubscriberHistory
+      summary: Получить историю уведомлений подписчика
+      tags:
+        - Notifications
+      parameters:
+        - name: recipient
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "+79001234567"
+          description: Email или телефон подписчика
+      responses:
+        '200':
+          description: История уведомлений
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriberHistoryResponse'
+
+  /notifications/{id}:
+    get:
+      operationId: getNotificationStatus
+      summary: Получить статус уведомления
+      tags:
+        - Notifications
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: "550e8400-e29b-41d4-a716-446655440000"
+          description: UUID уведомления
+      responses:
+        '200':
+          description: Статус уведомления с логами
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationStatusResponse'
+        '404':
+          description: Уведомление не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+              example: ok
+            timestamp:
+              type: string
+              format: date-time
+              example: "2026-06-11T12:00:00Z"
+
+    SendNotificationRequest:
+      type: object
+      required:
+        - channel
+        - recipients
+        - message
+        - priority
+        - idempotency_key
+      properties:
+        channel:
+          type: string
+          enum: [sms, email]
+          description: Канал отправки
+          example: sms
+        recipients:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+          minItems: 1
+          maxItems: 1000
+          description: Список получателей (до 1000)
+          example: ["+79001234567", "+79007654321"]
+        message:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: Текст уведомления
+          example: "Ваш код подтверждения: 1234"
+        priority:
+          type: string
+          enum: [transactional, marketing]
+          description: |
+            transactional - высокая очередь (транзакционные)
+            marketing - обычная очередь (маркетинговые)
+          example: transactional
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: |
+            Ключ идемпотентности. Повторный запрос с тем же ключом
+            вернёт существующий результат (дедубликация).
+          example: "order-12345-payment"
+
+    SendNotificationResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            batch_id:
+              type: string
+              format: uuid
+              description: ID батча
+            notifications:
+              type: array
+              items:
+                $ref: '#/components/schemas/NotificationSummary'
+
+    NotificationSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipient:
+          type: string
+        status:
+          type: string
+          enum: [queued, sent, delivered, dropped]
+
+    NotificationStatusResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            channel:
+              type: string
+              enum: [sms, email]
+            recipient:
+              type: string
+            priority:
+              type: string
+              enum: [transactional, marketing]
+            status:
+              type: string
+              enum: [queued, sent, delivered, dropped]
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+            logs:
+              type: array
+              items:
+                $ref: '#/components/schemas/NotificationLog'
+
+    NotificationLog:
+      type: object
+      properties:
+        from_status:
+          type: string
+          nullable: true
+        to_status:
+          type: string
+        error_message:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    SubscriberHistoryResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              channel:
+                type: string
+                enum: [sms, email]
+              priority:
+                type: string
+                enum: [transactional, marketing]
+              status:
+                type: string
+                enum: [queued, sent, delivered, dropped]
+              message:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+          example: "The channel field is required. (and 2 more errors)"
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          example:
+            channel: ["The channel field is required."]
+            recipients: ["The recipients field is required."]
+
+    NotFoundError:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Notification not found"

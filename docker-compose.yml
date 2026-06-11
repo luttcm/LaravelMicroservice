@@ -1,0 +1,145 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: laramicro-nginx
+    ports:
+      - "${NGINX_PORT:-8080}:80"
+    volumes:
+      - .:/var/www
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - app
+    networks:
+      - laramicro
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: laramicro-app
+    volumes:
+      - .:/var/www
+    environment:
+      - APP_ENV=${APP_ENV:-local}
+      - APP_DEBUG=${APP_DEBUG:-true}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_DATABASE=${DB_DATABASE:-laramicro}
+      - DB_USERNAME=${DB_USERNAME:-laramicro}
+      - DB_PASSWORD=${DB_PASSWORD:-laramicro_secret}
+      - REDIS_HOST=cache
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=rabbitmq
+      - RABBITMQ_HOST=mq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_USER:-laramicro}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-laramicro_secret}
+      - RABBITMQ_VHOST=/
+    depends_on:
+      db:
+        condition: service_healthy
+      mq:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    networks:
+      - laramicro
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: laramicro-worker
+    volumes:
+      - .:/var/www
+    command: >
+      sh -c "php artisan horizon"
+    environment:
+      - APP_ENV=${APP_ENV:-local}
+      - APP_DEBUG=${APP_DEBUG:-true}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_DATABASE=${DB_DATABASE:-laramicro}
+      - DB_USERNAME=${DB_USERNAME:-laramicro}
+      - DB_PASSWORD=${DB_PASSWORD:-laramicro_secret}
+      - REDIS_HOST=cache
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=rabbitmq
+      - RABBITMQ_HOST=mq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_USER:-laramicro}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-laramicro_secret}
+      - RABBITMQ_VHOST=/
+    depends_on:
+      db:
+        condition: service_healthy
+      mq:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    networks:
+      - laramicro
+
+  db:
+    image: postgres:16-alpine
+    container_name: laramicro-db
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    environment:
+      - POSTGRES_DB=${DB_DATABASE:-laramicro}
+      - POSTGRES_USER=${DB_USERNAME:-laramicro}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-laramicro_secret}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-laramicro} -d ${DB_DATABASE:-laramicro}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - laramicro
+
+  mq:
+    image: rabbitmq:4-management-alpine
+    container_name: laramicro-mq
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-laramicro}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-laramicro_secret}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - laramicro
+
+  cache:
+    image: redis:7-alpine
+    container_name: laramicro-cache
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - laramicro
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  redis_data:
+
+networks:
+  laramicro:
+    driver: bridge
