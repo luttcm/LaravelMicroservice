@@ -135,6 +135,18 @@ services:
     networks:
       - laramicro
 
+  redoc:
+    image: redocly/redoc:latest
+    container_name: laramicro-redoc
+    ports:
+      - "${REDOC_PORT:-8081}:80"
+    volumes:
+      - ./docs/openapi.yaml:/usr/share/nginx/html/openapi.yaml:ro
+    environment:
+      - SPEC_URL=openapi.yaml
+    networks:
+      - laramicro
+
 volumes:
   postgres_data:
   rabbitmq_data:
